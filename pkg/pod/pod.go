@@ -773,6 +773,14 @@ func (p *Pod) handleCommand(cmd command.Command) {
 	case *command.ProgramInsulin: // 0x1A
 		log.Debugf("pkg pod; ProgramInsulin: PodProgress = %d", p.state.PodProgress)
 
+		if c.TableNum == 2 && p.state.BolusEnd.After(time.Now()) {
+			// A bolus while one is running faults the pod with 0x31. The pod
+			// takes neither the new bolus nor its sequence number.
+			log.Infof("pkg pod; bolus of %d pulses while a bolus is running: fault 0x31", c.Pulses)
+			p.state.SetFault(0x31)
+			return
+		}
+
 		if p.state.PodProgress < response.PodProgressPriming {
 			// this must be the prime command
 			p.state.PodProgress = response.PodProgressPriming
