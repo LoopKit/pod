@@ -169,6 +169,53 @@ func TestDeactivateReportsTheRealTimeAndReservoir(t *testing.T) {
 	}
 }
 
+func TestABolusWhileABolusIsRunningFaults0x31(t *testing.T) {
+	// A second prime sent 15 s into a 2.6 U cannula insertion bolus, as in a
+	// field report: 37 pulses still to go, the last program had sequence 15
+	s := &PODState{
+		PodProgress:    response.PodProgressInsertingCannula,
+		ActivationTime: time.Now().Add(-4 * time.Minute),
+		Delivered:      104,
+		Reservoir:      2896,
+		BolusEnd:       time.Now().Add(36500 * time.Millisecond),
+		LastProgSeqNum: 15,
+	}
+	p := &Pod{state: s}
+
+	p.handleCommand(&command.ProgramInsulin{Seq: 4, TableNum: 2, Pulses: 52})
+
+	if s.FaultEvent != 0x31 {
+		t.Fatalf("fault 0x%02X, want 0x31", s.FaultEvent)
+	}
+	if s.LastProgSeqNum != 15 || s.PodProgress != response.PodProgressInsertingCannula {
+		t.Fatalf("last program %d, progress %d; want 15 and %d", s.LastProgSeqNum, s.PodProgress, response.PodProgressInsertingCannula)
+	}
+	if s.Delivered != 67 || s.BolusRemaining() != 37 {
+		t.Fatalf("delivered %d, bolus remaining %d; want 67 and 37", s.Delivered, s.BolusRemaining())
+	}
+	rsp, ok := p.getResponse(&command.ProgramInsulin{Seq: 4, TableNum: 2, Pulses: 52}).(*response.DetailedStatusResponse)
+	if !ok || rsp.FaultEvent != 0x31 || rsp.LastProgSeqNum != 15 {
+		t.Fatalf("answered %+v, want a detailed status with fault 0x31 and sequence 15", rsp)
+	}
+}
+
+func TestABolusAfterTheLastOneEndedIsTaken(t *testing.T) {
+	s := &PODState{
+		PodProgress:    response.PodProgressRunningAbove50U,
+		ActivationTime: time.Now().Add(-2 * time.Hour),
+		Delivered:      1080,
+		Reservoir:      2400,
+		BolusEnd:       time.Now().Add(-time.Second),
+	}
+	p := &Pod{state: s}
+
+	p.handleCommand(&command.ProgramInsulin{Seq: 9, TableNum: 2, Pulses: 20})
+
+	if s.FaultEvent != 0 || s.LastProgSeqNum != 9 || s.Delivered != 1100 {
+		t.Fatalf("fault 0x%02X, last program %d, delivered %d; want none, 9 and 1100", s.FaultEvent, s.LastProgSeqNum, s.Delivered)
+	}
+}
+
 func TestTheEightyHourFaultHappensAtEightyHours(t *testing.T) {
 	s := &PODState{
 		PodProgress:    response.PodProgressRunningBelow50U,
