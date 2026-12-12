@@ -80,18 +80,32 @@ type PODState struct {
 	// above zero here means the phone sent one the pod would not take.
 	SignedRejected uint32 `toml:"signed_rejected"`
 
+	// An Eros pod's lot and tid, which seed its nonces, and where its
+	// nonce table stands: the seed of the last resync and how many
+	// nonces have been used since. ErosNonceSynced is false until the
+	// phone's first nonce command, which a new pod always refuses.
+	ErosLot         uint32 `toml:"eros_lot"`
+	ErosTid         uint32 `toml:"eros_tid"`
+	ErosNonceSeed   uint16 `toml:"eros_nonce_seed"`
+	ErosNonceUses   int    `toml:"eros_nonce_uses"`
+	ErosNonceSynced bool   `toml:"eros_nonce_synced"`
+
 	Filename string
 }
 
 // NewFreshState is a new pod, not yet paired.
 func NewFreshState(filename string, mode bluetooth.Mode) *PODState {
-	return &PODState{
+	s := &PODState{
 		Reservoir:      150 / 0.05,
 		ActivationTime: time.Now(),
 		Filename:       filename,
 		Mode:           string(mode),
 		BleAddress:     bluetooth.RandomStaticAddress(),
 	}
+	if mode.IsEros() {
+		s.ErosLot, s.ErosTid = response.LotEros, response.TidEros
+	}
+	return s
 }
 
 // PodMode is the kind of pod this state belongs to. A state file written
@@ -99,6 +113,9 @@ func NewFreshState(filename string, mode bluetooth.Mode) *PODState {
 func (p *PODState) PodMode() bluetooth.Mode {
 	if p.Mode == string(bluetooth.ModeO5) {
 		return bluetooth.ModeO5
+	}
+	if p.Mode == string(bluetooth.ModeEros) {
+		return bluetooth.ModeEros
 	}
 	return bluetooth.ModeDash
 }

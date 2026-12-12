@@ -293,3 +293,7 @@ func (r *gattRadio) NotifyData(packet Packet) error {
 func (r *gattRadio) Disconnect() {
 	r.central.Close()
 }
+
+// SetRandomAddress gives an opened device its own random static address,
+// for a peripheral other than the pod (the Eros mode's RileyLink).
+func SetRandomAddress(d gatt.Device, address string) error { return setRandomAddress(d, address) }

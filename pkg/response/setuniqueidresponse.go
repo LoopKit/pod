@@ -20,6 +20,7 @@ const (
 type SetUniqueID struct {
 	Seq     uint16
 	Product Product
+	Address []byte // an Eros reports its address here too
 }
 
 func (r *SetUniqueID) Marshal() ([]byte, error) {
@@ -30,6 +31,13 @@ func (r *SetUniqueID) Marshal() ([]byte, error) {
 	response[productIDOffset1B] = product.ID
 	binary.BigEndian.PutUint32(response[lotOffset1B:], product.Lot)
 	binary.BigEndian.PutUint32(response[tidOffset1B:], product.Tid)
+	if product.IsEros() {
+		copy(response[firmwareOffset1B:], product.Firmware[:])
+		copy(response[firmwareOffset1B+3:], product.Firmware[:])
+		if len(r.Address) == 4 {
+			copy(response[addressOffset1B:], r.Address)
+		}
+	}
 
 	// Keep the fixed 0.0.0 values for the firmware and iFirmware for simulated pods.
 

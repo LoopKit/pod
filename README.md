@@ -8,6 +8,7 @@ Fake pod implementation
 
 * This version also mimics a behavior we see in some DASH pods where the pod disconnects every 3 minutes; this can be used with iOS hooks to make a heartbeat to run Loop in situations where a BLE CGM is not available. 
 
+* `-mode eros` simulates an Omnipod Eros behind a simulated RileyLink (see "Simulate an Omnipod Eros").
 * It serves a control panel at http://<host>:8080/ (`-api` changes the address): the pod's reservoir, delivery, age, alerts and fault, with controls to set the reservoir and pod age, raise alerts, trigger or clear a fault, and crash on the next command to test unacknowledged commands. The panel drives a JSON API: `GET /status`, and `POST /command` with `{"command": "changeReservoir", "value": 45}` (also `setActiveTime` in minutes, `setAlerts` as a slot mask, `setFault` with a fault code, 0 to clear, `crashNextCommand` with `"beforeProcessing": true|false`, `ignoreNextMessages` with a count, which keeps the link up but leaves that many messages unanswered, as a pod that didn't hear them would, `hangUpOnNextMessages` with a count, which hangs up without answering when each of that many messages arrives, as a pod that drops the link during a command does, or with `"afterAnswering": true` once the phone has acknowledged the answer, and `failNextConnects` with a count and an optional `hangUpAfter` in seconds, 7 by default, which leaves service discovery unanswered on that many connects and then hangs up with CoreBluetooth's "peripheral disconnected" error, as some pods do in the field; this needs `-transport impossible` and an ImpossiBLE that passes `errorDomain` and `errorCode` through on a disconnect). A fault stops a bolus in progress, and the pod reports the part left undelivered however late it is read, as a real pod does. A reset fault (0x0D, 0x0E, 0x0F, 0x10, 0x12, 0x1E, 0x22, 0x34, 0x36, 0x3B, 0x4F, 0xD6 or 0xD7) reports what a reset pod does instead: no fault time (0x0000 on a DASH, 0xFFFF on an Omnipod 5, which has been seen reporting both), nothing delivered or left undelivered, and minutes active counted from the reset. A bolus sent while a bolus is running faults the pod with 0x31, as a real pod does; the pod takes neither the new bolus nor its sequence number.
 
 * The websocket API at `/ws`, used by the separate [NodeJS/React frontend](https://github.com/ps2/pod_simulator_frontend), is still there.
@@ -282,6 +283,44 @@ setup screen should say it is ready to pair; if it offers to download a certific
 instead, `O5Data.swift` was not built in. The pod log then shows the controller's HELLO,
 the pairing rounds, `the phone's SPS2 signature verifies`, the EAP-AKA session, the setup
 commands and the prime bolus.
+
+## Simulate an Omnipod Eros
+
+`-mode eros` simulates an Omnipod Eros (Classic) pod. An Eros talks 433 MHz radio to a RileyLink, which the
+phone talks BLE to, and a Pi has no 433 MHz radio, so the simulator plays the RileyLink instead: it advertises the
+RileyLink service, answers RileyLinkKit's commands as RileyLink firmware `subg_rfspy 2.2` would, and hands each
+packet the phone sends through it to the simulated pod, whose reply comes back as if it had been heard. The RileyLink
+firmware does the radio's Manchester encoding, so the packets the phone sends through it are plain bytes
+(`pkg/eros`), and the pod's commands and answers are the ones a DASH takes, unencrypted.
+
+```
+./pod -mode eros -fresh -hci 1
+```
+
+In Loop: Settings -> Insulin Pump -> Add Pump -> Omnipod, Pod Type -> Omnipod Classic (Eros). Set up the RileyLink:
+the simulator shows up as `PodSim Eros`. Then pair, prime and insert as with a real pod. The pod log shows each
+message; `-v` adds every packet.
+
+What a real Eros does, and this one does too (checked against two real pods paired with Loop on 2026-12-12):
+
+* It reports firmware 2.9.0, an RSSI Loop accepts (Loop pairs only at an RSSI of 30 to 59, and a real pod at 60 was
+  asked again), and the address the phone assigned it.
+* It refuses the phone's first nonce command after pairing with error 0x14 and a sync word, and the phone reseeds its
+  nonces from that. Loop starts every pod with the fixed nonce `494E532E` and counts on this resync. A wrong nonce
+  later is refused the same way.
+* A message too long for one packet goes as a PDM and CONs with an ACK from the pod after each, and a long answer
+  (the pulse log Loop reads before a deactivate is about 200 bytes) as a POD and CONs, each asked for by the phone's
+  ACK. A packet the phone sends again because it did not hear the pod gets the same reply again.
+* A faulted pod answers every command with the detailed status carrying its fault.
+
+After a deactivate the pod says nothing more, and the next Assign Address starts a new pod in the same state file,
+with the next tid. The RileyLink stays up, so Loop pairs the next pod as it would from a box of real ones.
+
+The phone has to raise the Bluetooth link's MTU above 23 bytes: the simulator's Bluetooth library can't take a write
+split into pieces, which a real RileyLink can. iOS raises it for a Bluetooth 4.2 or later radio, so use the dongle,
+as for an Omnipod 5, and name it with `-hci`. The log says what the phone negotiated.
+
+Loop mocks an Eros pod in the iOS Simulator, so `-mode eros` needs `-transport ble`.
 
 # Original README.md
 

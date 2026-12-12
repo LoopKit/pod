@@ -65,7 +65,9 @@ func (p *Pod) takeSnapshot() {
 	p.snapMtx.Lock()
 	p.snapshot = *p.state
 	p.snapMtx.Unlock()
-	p.ble.SetAdvertisedState(bluetooth.AdvertState{Fault: p.state.FaultEvent, Alerts: p.state.ActiveAlertSlots})
+	if p.ble != nil {
+		p.ble.SetAdvertisedState(bluetooth.AdvertState{Fault: p.state.FaultEvent, Alerts: p.state.ActiveAlertSlots})
+	}
 }
 
 // Status reports the pod as of its last completed command or change.
@@ -93,15 +95,25 @@ func (p *Pod) Status() Status {
 	if s.PdmId != 0 {
 		controller = fmt.Sprintf("%08X", s.PdmId)
 	}
-	mode := p.ble.Profile().Mode
+	mode := p.podMode()
+	paired, connected := s.LTK != nil, false
+	if p.ble != nil {
+		connected = p.ble.IsConnected()
+	}
+	if mode.IsEros() {
+		// An Eros has no key; it is paired once it has its address, and
+		// it is the RileyLink the phone connects to.
+		paired = len(s.Id) == 4 && s.PodProgress >= response.PodProgressPairingCompleted
+		connected = p.eros != nil && p.eros.heardRecently()
+	}
 	return Status{
 		ID:                  id,
 		Mode:                string(mode),
 		PodType:             mode.Description(),
 		Controller:          controller,
 		SignedRejected:      s.SignedRejected,
-		Paired:              s.LTK != nil,
-		Connected:           p.ble.IsConnected(),
+		Paired:              paired,
+		Connected:           connected,
 		Progress:            int(s.PodProgress),
 		ProgressName:        name,
 		Reservoir:           float64(s.Reservoir) * 0.05,
