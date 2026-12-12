@@ -294,7 +294,8 @@ firmware does the radio's Manchester encoding, so the packets the phone sends th
 (`pkg/eros`), and the pod's commands and answers are the ones a DASH takes, unencrypted.
 
 ```
-./pod -mode eros -fresh -hci 1
+./pod -mode eros -fresh          # the Pi's own Bluetooth, if it reports 4.2 or later
+./pod -mode eros -fresh -hci 1   # or a USB dongle, usually hci1
 ```
 
 In Loop: Settings -> Insulin Pump -> Add Pump -> Omnipod, Pod Type -> Omnipod Classic (Eros). Set up the RileyLink:
@@ -316,9 +317,13 @@ What a real Eros does, and this one does too (checked against two real pods pair
 After a deactivate the pod says nothing more, and the next Assign Address starts a new pod in the same state file,
 with the next tid. The RileyLink stays up, so Loop pairs the next pod as it would from a box of real ones.
 
-The phone has to raise the Bluetooth link's MTU above 23 bytes: the simulator's Bluetooth library can't take a write
-split into pieces, which a real RileyLink can. iOS raises it for a Bluetooth 4.2 or later radio, so use the dongle,
-as for an Omnipod 5, and name it with `-hci`. The log says what the phone negotiated.
+Loop writes up to about 50 bytes at a time to the RileyLink, and a Bluetooth link starts out carrying 20. A real
+RileyLink takes a longer write in pieces; the simulator's Bluetooth library can't, so the phone has to raise the
+link's size (the ATT MTU), which iOS does only for a Bluetooth 4.2 or later radio. That is the same need as an
+Omnipod 5's: a Pi that serves an Omnipod 5 serves an Eros. Check the radio with `hciconfig hci0 version`, and if it
+reports older than 4.2, use a 4.2+ USB dongle and name it with `-hci` (see
+[An Omnipod 5 over real Bluetooth needs a 4.2+ radio](#an-omnipod-5-over-real-bluetooth-needs-a-42-radio)).
+The log says what the phone negotiated.
 
 Loop mocks an Eros pod in the iOS Simulator, so `-mode eros` needs `-transport ble`.
 
