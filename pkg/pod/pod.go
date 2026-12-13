@@ -490,13 +490,13 @@ func (p *Pod) CommandLoop(pMsg PodMsgBody) {
 				if err != nil {
 					log.Fatalf("pkg pod; could not get command response: %s", err)
 				}
-				// The phone checks the product id against the pod type the
-				// user chose, and decodes the lot number for the UI.
 				switch r := rsp.(type) {
 				case *response.VersionResponse:
 					r.Product = p.product()
+					r.Address = p.state.Id
 				case *response.SetUniqueID:
 					r.Product = p.product()
+					r.Address = p.state.Id
 				}
 			} else {
 				rsp = p.getResponse(cmd)

@@ -17,7 +17,6 @@ const (
 	ProductIDOmnipod5 byte = 0x05
 
 	// 0x15 version response offsets
-	firmwareOffset15  = 2
 	productIDOffset15 = 8
 	lotOffset15       = 10
 	tidOffset15       = 14
@@ -26,7 +25,10 @@ const (
 )
 
 const (
-	// Lot numbers whose product code decodes the way the phone expects for
+	// An Eros lot number is a 5 digit decimal number printed with a leading "L".
+	LotEros uint32 = 33333
+
+	// BLE pod lot numbers whose product code decodes the way the phone expects for
 	// each kind of pod: bits 25-30 hold the product, 4 for a DASH U100 and 7
 	// for an Omnipod 5 U100 (OmnipodKit's lotDecode).
 	LotDash     uint32 = 0x084B9D91 // decodes as PD1U11111111
@@ -35,19 +37,14 @@ const (
 	// Tid is the pod's sequence number within its lot.
 	// This value is returned in the version respones.
 	// Use per pod type values based on its product id #.
+	TidEros     uint32 = 3333333
 	TidDash     uint32 = 4444444
 	TidOmnipod5 uint32 = 5555555
 
-	// An Eros lot is a plain number (71091 and 71095 on the pods captured
-	// 2026-12-12), and nothing decodes it.
-	LotEros uint32 = 44444
-	TidEros uint32 = 3333333
-
-	// ErosRSSI is the pod's RSSI byte in its 0x15 version response: gain in
-	// the top 2 bits, RSSI below. Loop pairs only at an RSSI of 30 to 59
-	// (ErosPodComms.sendPairMessage), and a real pod read 0xBC (gain 2,
-	// RSSI 60) and was asked again. 0x2D is gain 0, RSSI 45.
-	ErosRSSI byte = 0x2D
+	// ErosGainRSSI is the pod's gain/RSSI byte in its 0x15 version response:
+	// gain is the top 2 bits & RSSI is the lower 6 bits. OmnipodKit only
+	// pairs with an RSSI of between 30 to 59 (ErosPodComms.sendPairMessage).
+	ErosGainRSSI byte = 0x2D // gain of 0 and RSSI of 45
 )
 
 // Product is which pod the version responses report. The zero value is a
@@ -56,29 +53,24 @@ type Product struct {
 	ID  byte
 	Lot uint32
 	Tid uint32
-
-	// Firmware is the PM and PI firmware version an Eros reports, 2.9.0 on
-	// the pods captured; a simulated DASH or Omnipod 5 reports 0.0.0.
-	Firmware [3]byte
 }
 
-// ErosProduct is an Omnipod Eros (Classic) pod.
+
+// The 3 products this simulator serves: Eros (Classic), Dash (default), and Omnipod5 (o5)
 func ErosProduct() Product {
-	return Product{ID: ProductIDEros, Lot: LotEros, Tid: TidEros, Firmware: [3]byte{2, 9, 0}}
+	return Product{ID: ProductIDEros, Lot: LotEros, Tid: TidEros}
 }
-
-// IsEros says whether the pod is an Eros, whose version responses carry
-// its address and, in the 0x15 one, its RSSI.
-func (p Product) IsEros() bool { return p.ID == ProductIDEros }
-
-// DashProduct and Omnipod5Product are the two products the simulator serves.
-func DashProduct() Product { return Product{ID: ProductIDDash, Lot: LotDash, Tid: TidDash} }
+func DashProduct() Product {
+	return Product{ID: ProductIDDash, Lot: LotDash, Tid: TidDash}
+}
 func Omnipod5Product() Product {
 	return Product{ID: ProductIDOmnipod5, Lot: LotOmnipod5, Tid: TidOmnipod5}
 }
 
-func (p Product) orDash() Product {
+
+func (p Product) getProduct() Product {
 	if p.ID == 0 {
+		// if not set, default to Dash
 		return DashProduct()
 	}
 	return p
@@ -87,8 +79,6 @@ func (p Product) orDash() Product {
 type VersionResponse struct {
 	Seq     uint16
 	Product Product
-	// Address is the address the pod was just assigned. An Eros reports
-	// it, and the phone checks it; a DASH sends FFFFFFFF.
 	Address []byte
 }
 
@@ -96,21 +86,20 @@ type VersionResponse struct {
 
 func (r *VersionResponse) Marshal() ([]byte, error) {
 	response, _ := hex.DecodeString("01150000000000000002000000000000000000FFFFFFFF")
-	product := r.Product.orDash()
+	product := r.Product.getProduct()
 
-	// Patch in the Product specific ID, Lot and TID values.
+	// Patch in the Product specific ID, Lot & TID values and given pod address
 	response[productIDOffset15] = product.ID
 	binary.BigEndian.PutUint32(response[lotOffset15:], product.Lot)
 	binary.BigEndian.PutUint32(response[tidOffset15:], product.Tid)
-	if product.IsEros() {
-		copy(response[firmwareOffset15:], product.Firmware[:])
-		copy(response[firmwareOffset15+3:], product.Firmware[:])
-		response[rssiOffset15] = ErosRSSI
-		if len(r.Address) == 4 {
-			copy(response[addressOffset15:], r.Address)
-		}
+	copy(response[addressOffset15:], r.Address)
+
+	// Eros has a Gain/RSSI byte that needs to be properly initialized
+	if product.ID == ProductIDEros {
+		response[rssiOffset15] = ErosGainRSSI
 	}
 
 	// Keep the fixed 0.0.0 values for the firmware and iFirmware for simulated pods.
+
 	return response, nil
 }
