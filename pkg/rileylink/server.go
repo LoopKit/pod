@@ -19,9 +19,6 @@ const (
 	BatteryLevelUUID    = "2A19"
 )
 
-// DefaultName is what the RileyLink calls itself until the phone renames it.
-const DefaultName = "PodSim Eros"
-
 // Server is the RileyLink as the phone sees it over BLE, apart from the
 // transport. The phone writes a command to the data characteristic; when
 // the response is ready the RileyLink bumps the response count, which the
@@ -36,13 +33,15 @@ type Server struct {
 	name     string
 	ledMode  byte
 	notify   func(count uint8) // set by the transport while the phone listens
+	onRename func(name string)
 
 	commands chan []byte
 }
 
-// NewServer runs fw behind the RileyLink's characteristics.
-func NewServer(fw *Firmware) *Server {
-	s := &Server{fw: fw, name: DefaultName, commands: make(chan []byte, 8)}
+// NewServer runs fw behind the RileyLink's characteristics, named name.
+// onRename, when not nil, keeps a name the phone gives it.
+func NewServer(fw *Firmware, name string, onRename func(name string)) *Server {
+	s := &Server{fw: fw, name: name, onRename: onRename, commands: make(chan []byte, 8)}
 	fw.SetPost(s.respond)
 	go func() {
 		for c := range s.commands {
@@ -106,10 +105,20 @@ func (s *Server) Name() string {
 	return s.name
 }
 
-func (s *Server) SetName(name string) {
+// SetName is the phone renaming the RileyLink, which keeps the name, as a
+// real one does. A name too long to advertise is refused.
+func (s *Server) SetName(name string) error {
+	if err := CheckName(name); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	s.name = name
+	onRename := s.onRename
 	s.mu.Unlock()
+	if onRename != nil {
+		onRename(name)
+	}
+	return nil
 }
 
 func (s *Server) LEDMode() byte {

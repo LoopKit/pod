@@ -299,12 +299,25 @@ firmware does the radio's Manchester encoding, so the packets the phone sends th
 ```
 
 In Loop: Settings -> Insulin Pump -> Add Pump -> Omnipod, Pod Type -> Omnipod Classic (Eros). Set up the RileyLink:
-the simulator shows up as `PodSim Eros`. Then pair, prime and insert as with a real pod. The pod log shows each
-message; `-v` adds every packet.
+the simulator shows up as `:: Fake RileyLink 98 ::`, numbered with the last number of the Pi's IP address
+(192.168.1.98 here), so with several Pis the list says which is which. Then pair, prime and insert as with a real
+pod. The pod log shows each message; `-v` adds every packet.
+
+The simulated RileyLink is the same one from pod to pod, as a real one is: its Bluetooth address, and a name Loop or
+`-rlname` gave it, are kept in `rileylink.toml` (`-rileylink` names another file), which `-fresh` leaves alone. So
+after `-fresh` Loop finds the RileyLink it already knows rather than one more of the same name. A RileyLink that ran
+before this file existed took the pod's address, and Loop may still list it; it is harmless: leave it switched off.
+
+```
+./pod -mode eros -fresh -rlname "Desk Pi"   # a name of your own, at most 29 characters, kept until changed
+```
+
+Renaming the RileyLink in Loop works too: the simulator keeps and advertises the new name. Deleting
+`rileylink.toml` makes a new RileyLink, with a new address and the default name.
 
 What a real Eros does, and this one does too (checked against two real pods paired with Loop on 2026-12-12):
 
-* It reports firmware 2.9.0, an RSSI Loop accepts (Loop pairs only at an RSSI of 30 to 59, and a real pod at 60 was
+* It reports an RSSI Loop accepts (Loop pairs only at an RSSI of 30 to 59, and a real pod at 60 was
   asked again), and the address the phone assigned it.
 * It refuses the phone's first nonce command after pairing with error 0x14 and a sync word, and the phone reseeds its
   nonces from that. Loop starts every pod with the fixed nonce `494E532E` and counts on this resync. A wrong nonce
@@ -314,8 +327,9 @@ What a real Eros does, and this one does too (checked against two real pods pair
   ACK. A packet the phone sends again because it did not hear the pod gets the same reply again.
 * A faulted pod answers every command with the detailed status carrying its fault.
 
-After a deactivate the pod says nothing more, and the next Assign Address starts a new pod in the same state file,
-with the next tid. The RileyLink stays up, so Loop pairs the next pod as it would from a box of real ones.
+After a deactivate the simulator lets the phone finish with the answer, then exits with
+`Pod was deactivated. Use -fresh for new pod`, as for a DASH or Omnipod 5. Start the next pod with `-fresh`; Loop
+finds the same RileyLink.
 
 Loop writes up to about 50 bytes at a time to the RileyLink, and a Bluetooth link starts out carrying 20. A real
 RileyLink takes a longer write in pieces; the simulator's Bluetooth library can't, so the phone has to raise the

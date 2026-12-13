@@ -27,6 +27,8 @@ import (
 // the phone, for the control panel.
 type erosRadio struct {
 	link *eros.Link
+	// deactivated runs once the pod has answered a deactivate.
+	deactivated func()
 
 	mu        sync.Mutex
 	lastHeard time.Time
@@ -47,7 +49,7 @@ func NewEros(state *PODState) *Pod {
 	if p.state.ErosLot == 0 {
 		p.state.ErosLot, p.state.ErosTid = response.LotEros, response.TidEros
 	}
-	p.eros = &erosRadio{}
+	p.eros = &erosRadio{deactivated: exitAfterDeactivate}
 	p.eros.link = eros.NewLink(p.HandleErosMessage, p.erosAccepts)
 	p.takeSnapshot()
 	return p
@@ -65,6 +67,22 @@ func (r *ErosRadio) Receive(packet []byte) []byte {
 	r.p.eros.lastHeard = time.Now()
 	r.p.eros.mu.Unlock()
 	return r.p.eros.link.Receive(packet)
+}
+
+// erosExitDelay is how long the simulator lets the phone finish with the
+// deactivate before it exits: the phone acknowledges the answer and waits
+// 300 ms of quiet (ErosMessageTransport.ackUntilQuiet).
+const erosExitDelay = 5 * time.Second
+
+// exitAfterDeactivate ends the simulator, as a DASH or Omnipod 5 does once
+// deactivated, after the phone has had time to hear the answer and
+// acknowledge it.
+func exitAfterDeactivate() {
+	go func() {
+		time.Sleep(erosExitDelay)
+		log.Infof("pkg pod; Pod was deactivated. Use -fresh for new pod")
+		log.Exit(0)
+	}()
 }
 
 // erosAccepts says whether a packet's address is the pod's: the broadcast
@@ -114,13 +132,8 @@ func (p *Pod) HandleErosMessage(msg []byte) []byte {
 		return nil
 	}
 
-	broadcast := binary.BigEndian.Uint32(address) == 0xFFFFFFFF
-	if blocks[0] == byte(command.GET_VERSION) && broadcast && p.state.PodProgress >= response.PodProgressPodInactive {
-		// Assign Address after a deactivate is the next pod being paired.
-		p.newErosPod()
-	}
-	if p.state.PodProgress >= response.PodProgressPodInactive {
-		log.Infof("pkg pod; the pod is deactivated and says nothing; pair a new one")
+	if p.state.Deactivated() {
+		log.Infof("pkg pod; the pod is deactivated and says nothing")
 		return nil
 	}
 
@@ -184,6 +197,10 @@ func (p *Pod) HandleErosMessage(msg []byte) []byte {
 		log.Errorf("pkg pod; could not marshal the Eros answer: %s", err)
 		return nil
 	}
+	if _, ok := cmd.(*command.Deactivate); ok && p.eros.deactivated != nil {
+		log.Infof("pkg pod; deactivated; exiting in %s, once the phone has the answer", erosExitDelay)
+		p.eros.deactivated()
+	}
 	return out
 }
 
@@ -206,16 +223,4 @@ func (p *Pod) refuseErosNonce(address []byte, seq uint8, sent uint32) []byte {
 		return nil
 	}
 	return out
-}
-
-// newErosPod replaces a deactivated pod with a new one in the same state
-// file: the RileyLink stays up and the phone pairs the next pod, as it
-// would with a box of real ones. Each pod gets the next tid.
-func (p *Pod) newErosPod() {
-	lot, tid := p.state.ErosLot, p.state.ErosTid+1
-	fresh := NewFreshState(p.state.Filename, bluetooth.ModeEros)
-	fresh.BleAddress = p.state.BleAddress
-	fresh.ErosLot, fresh.ErosTid = lot, tid
-	*p.state = *fresh
-	log.Infof("pkg pod; a new Eros pod, lot %d tid %d, is being paired", lot, tid)
 }

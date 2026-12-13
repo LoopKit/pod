@@ -225,7 +225,10 @@ func TestErosPairsAndPrimesLikeTheCapture(t *testing.T) {
 		return b
 	})
 
-	// Deactivate; the pod falls silent, and the next Assign Address is a new pod.
+	// Deactivate: the pod answers, the simulator is told to exit, and the
+	// pod falls silent.
+	exited := false
+	p.eros.deactivated = func() { exited = true }
 	ph.sendWithNonce(addr, func(n uint32) []byte {
 		b := unhexT(t, "1c0400000000")
 		binary.BigEndian.PutUint32(b[2:], n)
@@ -234,10 +237,12 @@ func TestErosPairsAndPrimesLikeTheCapture(t *testing.T) {
 	if p.state.PodProgress != response.PodProgressPodInactive {
 		t.Fatalf("progress %d after deactivate", p.state.PodProgress)
 	}
-	ph.packet, ph.msgSeq, ph.nonce = 0, 0, nil
-	v = ph.send(0xffffffff, unhexT(t, "07041f06f0b5"))
-	if binary.BigEndian.Uint32(v[14:]) != ph.tid+1 || binary.BigEndian.Uint32(v[19:]) != 0x1f06f0b5 {
-		t.Fatalf("the next pod: %x", v)
+	if !exited {
+		t.Fatalf("the simulator was not told to exit after the deactivate")
+	}
+	status := []byte{0x1f, 0x01, 0x3e, 0xb0, ph.msgSeq << 2, 3, 0x0e, 0x01, 0x00}
+	if out := p.HandleErosMessage(append(status, crc.CRC16(status)...)); out != nil {
+		t.Fatalf("a deactivated pod answered %x", out)
 	}
 }
 

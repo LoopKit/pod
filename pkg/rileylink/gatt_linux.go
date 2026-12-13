@@ -20,7 +20,8 @@ const largestWrite = 1 + 13 + 5 + 31 + 1
 
 // ServeGATT serves the RileyLink from Bluetooth adapter hci<hci> (the
 // first with LE support when hci is negative), from its own random static
-// address when address is not empty.
+// address when address is not empty: the Identity's, which stays the same
+// from pod to pod.
 //
 // paypal/gatt answers neither prepared (long) writes nor, reliably, long
 // reads, and a real RileyLink is used at the 23-byte default MTU: iOS
@@ -89,8 +90,17 @@ func ServeGATT(s *Server, hci int, address string) error {
 			rsp.Write([]byte(s.Name()))
 		})
 		name.HandleWriteFunc(func(r gatt.Request, b []byte) byte {
-			s.SetName(string(b))
+			if err := s.SetName(string(b)); err != nil {
+				log.Warnf("pkg rileylink; not renamed: %s", err)
+				return gatt.StatusUnexpectedError
+			}
 			log.Infof("pkg rileylink; renamed %q", string(b))
+			// Advertise the new name, as a real RileyLink does after a
+			// rename. While the phone is connected this only changes what
+			// the next scan sees.
+			if err := d.AdvertiseNameAndServices(s.Name(), []gatt.UUID{main.UUID()}); err != nil {
+				log.Warnf("pkg rileylink; could not advertise the new name: %s", err)
+			}
 			return gatt.StatusSuccess
 		})
 
@@ -131,10 +141,10 @@ func ServeGATT(s *Server, hci int, address string) error {
 		}
 
 		// Loop finds RileyLinks by their main service UUID.
-		if err := d.AdvertiseNameAndServices(DefaultName, []gatt.UUID{main.UUID()}); err != nil {
+		if err := d.AdvertiseNameAndServices(s.Name(), []gatt.UUID{main.UUID()}); err != nil {
 			log.Fatalf("pkg rileylink; could not advertise: %s", err)
 		}
-		log.Infof("pkg rileylink; advertising as %q", DefaultName)
+		log.Infof("pkg rileylink; advertising as %q", s.Name())
 	}
 	return d.Init(onStateChanged)
 }

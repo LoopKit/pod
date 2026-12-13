@@ -204,6 +204,11 @@ func (p *PODState) ReportedDelivery() (delivered uint16, bolusRemaining uint16) 
 	return p.Delivered, p.BolusRemaining()
 }
 
+// Deactivated says whether the pod has been deactivated.
+func (p *PODState) Deactivated() bool {
+	return p.PodProgress >= response.PodProgressPodInactive
+}
+
 // Deactivate stops all delivery and leaves the pod inactive. A bolus still
 // running is cut short, so what it left undelivered goes back to the reservoir.
 // A faulted pod already stopped its bolus in SetFault.

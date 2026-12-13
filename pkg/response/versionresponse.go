@@ -55,7 +55,6 @@ type Product struct {
 	Tid uint32
 }
 
-
 // The 3 products this simulator serves: Eros (Classic), Dash (default), and Omnipod5 (o5)
 func ErosProduct() Product {
 	return Product{ID: ProductIDEros, Lot: LotEros, Tid: TidEros}
@@ -66,7 +65,6 @@ func DashProduct() Product {
 func Omnipod5Product() Product {
 	return Product{ID: ProductIDOmnipod5, Lot: LotOmnipod5, Tid: TidOmnipod5}
 }
-
 
 func (p Product) getProduct() Product {
 	if p.ID == 0 {
