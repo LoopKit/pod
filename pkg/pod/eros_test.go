@@ -168,8 +168,12 @@ func TestErosPairsAndPrimesLikeTheCapture(t *testing.T) {
 	if v[0] != 0x01 || v[1] != 0x15 {
 		t.Fatalf("version response %x", v)
 	}
-	if v[8] != response.ProductIDEros || !hexEq(v[2:8], []byte{2, 9, 0, 2, 9, 0}) {
-		t.Fatalf("not an Eros 2.9.0: %x", v)
+	if v[8] != response.ProductIDEros {
+		t.Fatalf("not an Eros")
+	}
+	// pod sim now always return 0.0.0 for both firmware versions for all pod types
+	if !hexEq(v[2:8], []byte{0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("firmware versions not 0.0.0 %x", v)
 	}
 	if rssi := v[18] & 0x3f; rssi < 30 || rssi > 59 {
 		t.Fatalf("RSSI %d is outside Loop's 30-59", rssi)
