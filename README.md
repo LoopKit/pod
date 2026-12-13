@@ -312,7 +312,8 @@ before this file existed took the pod's address, and Loop may still list it; it 
 ./pod -mode eros -fresh -rlname "Desk Pi"   # a name of your own, at most 29 characters, kept until changed
 ```
 
-Renaming the RileyLink in Loop works too: the simulator keeps and advertises the new name. Deleting
+Renaming the RileyLink in Loop works too: the simulator keeps and advertises the new name. Loop shows it once the
+RileyLink has disconnected and reconnected (turn it off and on in Loop's RileyLink list). Deleting
 `rileylink.toml` makes a new RileyLink, with a new address and the default name.
 
 What a real Eros does, and this one does too (checked against two real pods paired with Loop on 2026-12-12):
