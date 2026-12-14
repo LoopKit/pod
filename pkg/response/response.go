@@ -56,6 +56,13 @@ func payloadWithHeaderAndCRC(rsp Response, seq uint8, responseID []byte) ([]byte
 	return buf.Bytes(), nil
 }
 
+// MarshalBody is a response as the pod's message: responseID(4), seq and
+// length, the block, CRC16. An Eros sends just this over the radio; a DASH
+// or Omnipod 5 wraps it as Marshal does.
+func MarshalBody(rsp Response, seq uint8, responseID []byte) ([]byte, error) {
+	return payloadWithHeaderAndCRC(rsp, seq, responseID)
+}
+
 func Marshal(rsp Response, metadata *ResponseMetadata) (*message.Message, error) {
 	var buf bytes.Buffer
 

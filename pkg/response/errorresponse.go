@@ -17,3 +17,17 @@ const ErrorInvalidCommand uint8 = 0x2A
 func (r *ErrorResponse) Marshal() ([]byte, error) {
 	return []byte{0x06, 0x03, r.Code, r.FaultEvent, byte(r.PodProgress)}, nil
 }
+
+// ErrorBadNonce is an Eros pod refusing a command whose nonce is not the
+// one it expects (OmnipodKit's ErrorResponse, eros_badNonce).
+const ErrorBadNonce uint8 = 0x14
+
+// BadNonceResponse carries the sync word the phone reseeds its nonces
+// from: 06 03 14 then the word.
+type BadNonceResponse struct {
+	SyncWord uint16
+}
+
+func (r *BadNonceResponse) Marshal() ([]byte, error) {
+	return []byte{0x06, 0x03, ErrorBadNonce, byte(r.SyncWord >> 8), byte(r.SyncWord)}, nil
+}

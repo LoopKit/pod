@@ -32,7 +32,9 @@ type PodMsgBody struct {
 }
 
 type Pod struct {
-	ble            *bluetooth.Ble
+	ble            *bluetooth.Ble // nil for an Eros, which a RileyLink carries
+	mode           bluetooth.Mode
+	eros           *erosRadio
 	state          *PODState
 	aid            *aid.Store
 	mtx            sync.Mutex
@@ -131,12 +133,29 @@ func (p *Pod) readSetup() (*message.Message, bool) {
 }
 
 // isO5 says whether this pod is simulating an Omnipod 5.
-func (p *Pod) isO5() bool { return p.ble.Profile().Mode.IsO5() }
+func (p *Pod) isO5() bool { return p.podMode().IsO5() }
+
+// isEros says whether this pod is simulating an Omnipod Eros.
+func (p *Pod) isEros() bool { return p.podMode().IsEros() }
+
+// podMode is the pod being simulated: a BLE pod's profile says, and an
+// Eros, which has none, says itself.
+func (p *Pod) podMode() bluetooth.Mode {
+	if p.ble != nil {
+		return p.ble.Profile().Mode
+	}
+	return p.mode
+}
 
 // product is what the pod reports in its version responses.
 func (p *Pod) product() response.Product {
 	if p.isO5() {
 		return response.Omnipod5Product()
+	}
+	if p.isEros() {
+		product := response.ErosProduct()
+		product.Lot, product.Tid = p.state.ErosLot, p.state.ErosTid
+		return product
 	}
 	return response.DashProduct()
 }
@@ -471,13 +490,13 @@ func (p *Pod) CommandLoop(pMsg PodMsgBody) {
 				if err != nil {
 					log.Fatalf("pkg pod; could not get command response: %s", err)
 				}
-				// The phone checks the product id against the pod type the
-				// user chose, and decodes the lot number for the UI.
 				switch r := rsp.(type) {
 				case *response.VersionResponse:
 					r.Product = p.product()
+					r.Address = p.state.Id
 				case *response.SetUniqueID:
 					r.Product = p.product()
+					r.Address = p.state.Id
 				}
 			} else {
 				rsp = p.getResponse(cmd)
@@ -906,6 +925,9 @@ func (p *Pod) HangUpOnNextMessages(count int, afterAnswering bool) {
 // FailNextConnects makes the next count connects fail at service
 // discovery, with the pod hanging up after hangUpAfter.
 func (p *Pod) FailNextConnects(count int, hangUpAfter time.Duration) error {
+	if p.ble == nil {
+		return fmt.Errorf("failNextConnects is for a BLE pod, not an Eros")
+	}
 	return p.ble.FailNextConnects(count, hangUpAfter)
 }
 

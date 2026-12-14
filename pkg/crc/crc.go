@@ -57,3 +57,7 @@ func XMODEM(data []byte) uint16 {
 	}
 	return crc
 }
+
+// CRC16TableEntry is entry i of the CRC16 table. An Eros nonce resync adds
+// the entry for the message's sequence number (PodState.resyncNonce).
+func CRC16TableEntry(i int) uint16 { return crc16Table[i&0xFF] }

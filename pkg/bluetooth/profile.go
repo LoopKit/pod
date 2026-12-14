@@ -12,6 +12,9 @@ type Mode string
 const (
 	ModeDash Mode = "dash"
 	ModeO5   Mode = "o5"
+	// ModeEros is an Omnipod Eros (Classic) behind a simulated RileyLink;
+	// it has no BLE pod profile (see pkg/rileylink).
+	ModeEros Mode = "eros"
 )
 
 // ParseMode reads a -mode value.
@@ -21,8 +24,10 @@ func ParseMode(s string) (Mode, error) {
 		return ModeDash, nil
 	case ModeO5:
 		return ModeO5, nil
+	case ModeEros:
+		return ModeEros, nil
 	}
-	return "", fmt.Errorf("mode %q: want dash or o5", s)
+	return "", fmt.Errorf("mode %q: want dash, o5 or eros", s)
 }
 
 // Description names the mode the way the control panel and the log do.
@@ -30,11 +35,17 @@ func (m Mode) Description() string {
 	if m == ModeO5 {
 		return "Omnipod 5"
 	}
+	if m == ModeEros {
+		return "Omnipod Eros"
+	}
 	return "Omnipod DASH"
 }
 
 // IsO5 says whether this is an Omnipod 5.
 func (m Mode) IsO5() bool { return m == ModeO5 }
+
+// IsEros says whether this is an Omnipod Eros.
+func (m Mode) IsEros() bool { return m == ModeEros }
 
 // Profile is what the two pod kinds do differently at the link layer
 // (OmnipodKit's BlePodProfile).
