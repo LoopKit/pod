@@ -47,6 +47,10 @@ func ServeGATT(s *Server, hci int, address string) error {
 		gatt.CentralDisconnected(func(c gatt.Central) {
 			log.Infof("pkg rileylink; ** disconnect: %s", c.ID())
 			s.SetNotify(nil)
+			// gatt starts advertising again once the link is gone. Saying
+			// so tells a phone that can't find the RileyLink from one that
+			// is still connected to it.
+			log.Infof("pkg rileylink; advertising again as %q", s.Name())
 		}),
 	)
 
