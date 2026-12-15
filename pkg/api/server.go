@@ -196,6 +196,11 @@ func (s *Server) handleCommand(bytes []byte) error {
 		}
 		afterAnswering, _ := msg["afterAnswering"].(bool)
 		s.pod.HangUpOnNextMessages(int(value), afterAnswering)
+	case "slowNextCommand":
+		if err := needValue("seconds", 0, 30); err != nil {
+			return err
+		}
+		s.pod.SlowNextCommand(time.Duration(value * float64(time.Second)))
 	case "crashNextCommand":
 		beforeProcessing, ok := msg["beforeProcessing"].(bool)
 		if !ok {

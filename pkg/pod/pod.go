@@ -51,6 +51,10 @@ var ignoreMessages int
 var hangUpMessages int
 var hangUpAfterAnswering bool
 
+// slowNextCommand holds the next command that changes the pod's state for
+// this long before the pod carries it out and answers.
+var slowNextCommand time.Duration
+
 func New(ble *bluetooth.Ble, state *PODState) *Pod {
 	ret := &Pod{
 		ble:   ble,
@@ -464,6 +468,7 @@ func (p *Pod) CommandLoop(pMsg PodMsgBody) {
 			// its delivery alone.
 			rsp = refusal
 		} else {
+			p.holdIfSlow(cmd)
 			p.handleCommand(cmd)
 
 			if cmd.IsResponseHardcoded() {
@@ -907,6 +912,29 @@ func (p *Pod) HangUpOnNextMessages(count int, afterAnswering bool) {
 // discovery, with the pod hanging up after hangUpAfter.
 func (p *Pod) FailNextConnects(count int, hangUpAfter time.Duration) error {
 	return p.ble.FailNextConnects(count, hangUpAfter)
+}
+
+// SlowNextCommand makes the pod wait d before it carries out the next
+// command that changes its state and answers it, as a pod slow to answer
+// does. Until then the phone has sent the command and doesn't know whether
+// the pod took it.
+func (p *Pod) SlowNextCommand(d time.Duration) {
+	p.mtx.Lock()
+	slowNextCommand = d
+	p.mtx.Unlock()
+}
+
+// holdIfSlow waits before a command that changes the pod's state when
+// SlowNextCommand asked for it. It is called with p.mtx held, so the control
+// panel's changes wait too, as they would for any command in progress.
+func (p *Pod) holdIfSlow(cmd command.Command) {
+	if slowNextCommand <= 0 || !cmd.DoesMutatePodState() {
+		return
+	}
+	hold := slowNextCommand
+	slowNextCommand = 0
+	log.Infof("pkg pod; holding command with sequence %d for %v before carrying it out (slowNextCommand)", cmd.GetSeq(), hold)
+	time.Sleep(hold)
 }
 
 func (p *Pod) CrashNextCommand(beforeProcessing bool) {
