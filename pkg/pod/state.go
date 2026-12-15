@@ -81,6 +81,8 @@ type PODState struct {
 	SignedRejected uint32 `toml:"signed_rejected"`
 
 	Filename string
+
+	retired bool // set aside for a new pod, and no longer saved
 }
 
 // NewFreshState is a new pod, not yet paired.
@@ -118,6 +120,9 @@ func NewState(filename string) (*PODState, error) {
 }
 
 func (p *PODState) Save() error {
+	if p.retired {
+		return nil
+	}
 	log.Debugf("Saving state to file: %s", p.Filename)
 	data, err := toml.Marshal(p)
 	if err != nil {
