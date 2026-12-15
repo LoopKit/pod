@@ -495,10 +495,10 @@ func (p *Pod) CommandLoop(pMsg PodMsgBody) {
 
 		switch c := cmd.(type) {
 		case *command.StopDelivery:
-			// Need to clear BolusEnd *after* response is generated, as it is used
+			// Need to stop the bolus *after* response is generated, as it is used
 			// to calculate remaining
 			if c.StopBolus {
-				p.state.BolusEnd = time.Time{}
+				p.state.StopBolus()
 			}
 		}
 
@@ -611,7 +611,7 @@ func (p *Pod) makeGeneralStatusResponse() response.Response {
 		BasalActive:         p.state.BasalActive,
 		ExtendedBolusActive: p.state.ExtendedBolusActive,
 		PodProgress:         p.state.PodProgress,
-		Delivered:           p.state.Delivered,
+		Delivered:           p.state.DeliveredNow(),
 		BolusRemaining:      p.state.BolusRemaining(),
 		MinutesActive:       p.state.MinutesActive(),
 	}
@@ -739,6 +739,10 @@ func (p *Pod) handleCommand(cmd command.Command) {
 		}
 	}
 
+	// What the pump gave since the last command, under the delivery that was
+	// running until now. Basal starts once the cannula is in.
+	p.state.Count(time.Now())
+
 	if p.state.PodProgress == response.PodProgressRunningAbove50U {
 		// transition PodProgress when reservoir is below 50 / 0.05 = 1000 pulses
 		if p.state.Reservoir <= 1000 {
@@ -795,15 +799,30 @@ func (p *Pod) handleCommand(cmd command.Command) {
 		// Programming basal schedule
 		if c.TableNum == 0 {
 			p.state.BasalActive = true
+			if len(c.Schedule) == 48 {
+				// The pod is in half hour c.Duration of the schedule, with
+				// c.SecondsLeft of it to go.
+				p.state.BasalSchedule = c.Schedule
+				p.state.ScheduleOrigin = time.Now().
+					Add(time.Duration(c.SecondsLeft) * time.Second).
+					Add(-time.Duration(c.Duration+1) * 30 * time.Minute)
+			}
 		}
 
 		// Programming temp basal
 		if c.TableNum == 1 {
 			p.state.TempBasalEnd = time.Now().Add(time.Duration(c.Duration) * time.Hour / 2)
+			p.state.TempBasalPulses = 0
+			for _, pulses := range c.Schedule {
+				p.state.TempBasalPulses += float64(pulses)
+			}
+			if len(c.Schedule) > 0 {
+				p.state.TempBasalPulses /= float64(len(c.Schedule))
+			}
 		}
 
-		// Programming bolus; just immediately decrement reservoir
-		// Would be nice to eventually simulate actual pulses over time.
+		// Programming bolus. Delivered and the reservoir take it whole now,
+		// and DeliveredNow takes off the pulses still to come.
 		if c.TableNum == 2 {
 			p.state.Delivered += c.Pulses
 			p.state.Reservoir -= c.Pulses

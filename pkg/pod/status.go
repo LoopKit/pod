@@ -68,7 +68,8 @@ func (p *Pod) takeSnapshot() {
 	p.ble.SetAdvertisedState(bluetooth.AdvertState{Fault: p.state.FaultEvent, Alerts: p.state.ActiveAlertSlots})
 }
 
-// Status reports the pod as of its last completed command or change.
+// Status reports the pod as of its last completed command or change, with
+// the basal given since then counted.
 func (p *Pod) Status() Status {
 	p.snapMtx.Lock()
 	s := p.snapshot
@@ -81,6 +82,7 @@ func (p *Pod) Status() Status {
 	p.snapMtx.Unlock()
 
 	now := time.Now()
+	s.Count(now)
 	name := progressNames[s.PodProgress]
 	if name == "" {
 		name = fmt.Sprintf("%d", s.PodProgress)
@@ -105,7 +107,7 @@ func (p *Pod) Status() Status {
 		Progress:            int(s.PodProgress),
 		ProgressName:        name,
 		Reservoir:           float64(s.Reservoir) * 0.05,
-		Delivered:           float64(s.Delivered) * 0.05,
+		Delivered:           float64(s.DeliveredNow()) * 0.05,
 		ActivationTime:      s.ActivationTime,
 		MinutesActive:       int(s.MinutesActive()),
 		Alerts:              s.ActiveAlertSlots,
