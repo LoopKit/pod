@@ -35,6 +35,17 @@ type PODState struct {
 	FaultTime        uint16 `toml:"fault_time"`
 	Delivered        uint16 `toml:"delivered"`
 
+	// Basal and temp basal are delivered as time passes, as a pod's pump
+	// gives them: BasalSchedule is the programmed schedule in pulses per
+	// half hour from ScheduleOrigin, TempBasalPulses a temp basal's pulses
+	// per half hour, and CountedAt when delivery was last counted, with
+	// PulseFraction the part of a pulse not yet given.
+	BasalSchedule   []uint16  `toml:"basal_schedule"`
+	ScheduleOrigin  time.Time `toml:"schedule_origin"`
+	TempBasalPulses float64   `toml:"temp_basal_pulses"`
+	CountedAt       time.Time `toml:"counted_at"`
+	PulseFraction   float64   `toml:"pulse_fraction"`
+
 	// FaultBolusRemaining is the bolus a fault left undelivered. A faulted
 	// pod keeps reporting it, however late it is read.
 	FaultBolusRemaining uint16 `toml:"fault_bolus_remaining"`
@@ -130,9 +141,61 @@ func (p *PODState) MinutesActive() uint16 {
 	return uint16(time.Now().Sub(p.ActivationTime).Round(time.Minute).Minutes())
 }
 
+// maxPodLife is when a pod stops delivering and faults with 0x1C.
+const maxPodLife = 80 * time.Hour
+
+// Count adds the basal or temp basal given since delivery was last counted:
+// the temp basal while one runs, otherwise the schedule's rate for each half
+// hour. Nothing is given while basal is stopped, before the cannula is in,
+// after a fault, or past the pod's 80 hours.
+func (p *PODState) Count(now time.Time) {
+	from := p.CountedAt
+	p.CountedAt = now
+	if from.IsZero() || p.FaultEvent != 0 ||
+		p.PodProgress < response.PodProgressRunningAbove50U || p.PodProgress > response.PodProgressRunningBelow50U {
+		return
+	}
+	if end := p.ActivationTime.Add(maxPodLife); now.After(end) {
+		now = end
+	}
+	for t := from; t.Before(now); {
+		next := now
+		var perHalfHour float64
+		switch {
+		case p.TempBasalEnd.After(t):
+			if p.TempBasalEnd.Before(next) {
+				next = p.TempBasalEnd
+			}
+			perHalfHour = p.TempBasalPulses
+		case p.BasalActive && len(p.BasalSchedule) > 0:
+			into := t.Sub(p.ScheduleOrigin)
+			halfHours := int64(into / (30 * time.Minute))
+			if into%(30*time.Minute) < 0 {
+				halfHours-- // the half hour before the origin, not after
+			}
+			if boundary := p.ScheduleOrigin.Add(time.Duration(halfHours+1) * 30 * time.Minute); boundary.Before(next) {
+				next = boundary
+			}
+			n := int64(len(p.BasalSchedule))
+			perHalfHour = float64(p.BasalSchedule[((halfHours%n)+n)%n])
+		}
+		p.PulseFraction += perHalfHour * next.Sub(t).Seconds() / (30 * 60)
+		t = next
+	}
+	pulses := uint16(p.PulseFraction)
+	p.PulseFraction -= float64(pulses)
+	if pulses > p.Reservoir {
+		pulses = p.Reservoir
+	}
+	p.Delivered += pulses
+	p.Reservoir -= pulses
+}
+
 // SetFault stops the bolus where it is, so what it left undelivered is not
 // counted as delivered. Clearing the fault (0) forgets it.
 func (p *PODState) SetFault(code uint8) {
+	// Delivery up to the fault is counted, and none while it lasts.
+	p.Count(time.Now())
 	if code == 0 {
 		p.FaultBolusRemaining = 0
 	} else if p.FaultEvent == 0 {
@@ -184,19 +247,35 @@ func (p *PODState) ReportedDelivery() (delivered uint16, bolusRemaining uint16) 
 	if !p.ResetAt.IsZero() {
 		return 0, 0
 	}
-	return p.Delivered, p.BolusRemaining()
+	return p.DeliveredNow(), p.BolusRemaining()
 }
 
-// Deactivate stops all delivery and leaves the pod inactive. A bolus still
-// running is cut short, so what it left undelivered goes back to the reservoir.
-// A faulted pod already stopped its bolus in SetFault.
-func (p *PODState) Deactivate() {
+// DeliveredNow is the pulses given so far. Delivered takes a bolus whole
+// when it is programmed, so the pulses of a running bolus still to come are
+// taken off.
+func (p *PODState) DeliveredNow() uint16 {
+	if p.FaultEvent == 0 && p.BolusEnd.After(time.Now()) {
+		return p.Delivered - p.BolusRemaining()
+	}
+	return p.Delivered
+}
+
+// StopBolus cancels a running bolus: the pulses it had still to give are
+// not given, and go back to the reservoir.
+func (p *PODState) StopBolus() {
 	if p.FaultEvent == 0 {
 		remaining := p.BolusRemaining()
 		p.Delivered -= remaining
 		p.Reservoir += remaining
 	}
 	p.BolusEnd = time.Time{}
+}
+
+// Deactivate stops all delivery and leaves the pod inactive. A bolus still
+// running is cut short, so what it left undelivered goes back to the reservoir.
+// A faulted pod already stopped its bolus in SetFault.
+func (p *PODState) Deactivate() {
+	p.StopBolus()
 	p.ExtendedBolusActive = false
 	p.TempBasalEnd = time.Time{}
 	p.BasalActive = false
