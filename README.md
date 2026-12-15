@@ -67,6 +67,10 @@ To restore communication between the app and an existing simulated dash pod, iss
 ./pod -q
 ```
 
+Over Bluetooth a simulated DASH advertises as a real one does: the 2nd service UUID becomes `C00A` on a fault (`C005`
+for a firing alert), and the scan response carries the manufacturer data with the fault code and alert slots, under
+Insulet's company ID. That fills the scan response, so the pod's name is served over GATT once the phone connects.
+
 To change the reporting level, add one of these two flags:
 * `-mode dash` (the default) or `-mode o5` to choose the pod to simulate
 * `-v` to make reporting more verbose (Trace Level)

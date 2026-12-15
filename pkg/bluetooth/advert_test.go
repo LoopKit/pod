@@ -1,6 +1,7 @@
 package bluetooth
 
 import (
+	"bytes"
 	"encoding/hex"
 	"strings"
 	"testing"
@@ -121,4 +122,28 @@ func reverseBytes(b []byte) []byte {
 		out[len(b)-1-i] = b[i]
 	}
 	return out
+}
+
+// A DASH's scan response carries its manufacturer data under Insulet's
+// company ID, with the status word where OmnipodKit reads it, 7 bytes from
+// the end, and fits the 31 bytes a scan response allows.
+func TestDashScanResponseCarriesTheStatusWord(t *testing.T) {
+	scan := AdvertState{Fault: 0x14}.ScanResponse()
+	if len(scan) > 31 {
+		t.Fatalf("the scan response is %d bytes, over the 31 a packet allows", len(scan))
+	}
+	fields := advFields(t, scan)
+	mfg, ok := fields[0xFF]
+	if !ok || len(fields) != 1 {
+		t.Fatalf("scan response %x has fields %v, want only manufacturer data", scan, keys(fields))
+	}
+	if mfg[0] != 0x60 || mfg[1] != 0x03 {
+		t.Fatalf("company ID %02x%02x, want Insulet's 6003", mfg[0], mfg[1])
+	}
+	if word := mfg[len(mfg)-7 : len(mfg)-3]; !bytes.Equal(word, []byte{0x00, 0x14, 0x14, 0x00}) {
+		t.Fatalf("status word %x, want 00141400 for an occlusion", word)
+	}
+	if !bytes.Equal(mfg[2:], AdvertState{Fault: 0x14}.ManufacturerData()[2:]) {
+		t.Fatalf("manufacturer data %x differs from the iOS Simulator transport's past the company ID", mfg)
+	}
 }

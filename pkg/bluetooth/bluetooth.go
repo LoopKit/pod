@@ -76,6 +76,23 @@ func (s AdvertState) ManufacturerData() []byte {
 	return append(data, 0x00, b1, s.Fault, s.Alerts, 0x00, 0x00, 0xc5)
 }
 
+// insuletCompanyID is the Bluetooth company ID on a DASH pod's manufacturer
+// data, 6003 on the air.
+const insuletCompanyID = 0x0360
+
+// ScanResponse is a DASH pod's scan response over Bluetooth: its
+// manufacturer data, which carries the status word, under Insulet's company
+// ID. The flags and the nine service UUIDs fill the advertisement, so a real
+// pod sends this in its scan response, and has no room left for its name.
+// Apple's company ID, which the iOS Simulator transport passes straight to
+// the app, would make iOS take the data for an iBeacon and keep it from the
+// app.
+func (s AdvertState) ScanResponse() []byte {
+	data := s.ManufacturerData()[2:] // less Apple's company ID
+	field := []byte{byte(len(data) + 3), 0xFF, insuletCompanyID & 0xFF, insuletCompanyID >> 8}
+	return append(field, data...)
+}
+
 // AdvertisedServices is the list of 16-bit service UUIDs a DASH pod
 // advertises; the 4th and 5th carry its id, FFFF FFFE before pairing.
 func AdvertisedServices(podId []byte, state AdvertState) []uint16 {
