@@ -3,6 +3,7 @@ package pod
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -907,6 +908,36 @@ func (p *Pod) HangUpOnNextMessages(count int, afterAnswering bool) {
 // discovery, with the pod hanging up after hangUpAfter.
 func (p *Pod) FailNextConnects(count int, hangUpAfter time.Duration) error {
 	return p.ble.FailNextConnects(count, hangUpAfter)
+}
+
+// exitSimulator ends the process; a test replaces it.
+var exitSimulator = func(code int) { log.Exit(code) }
+
+// NewPod retires this pod, as when a new one is taken out of its box. Its
+// state file is set aside under a dated name and the simulator exits, as it
+// does after a deactivation. Started again with -fresh, it is a new pod, not
+// yet paired, with its own Bluetooth address. The app is not told: it keeps
+// the old pod until the pod is discarded there.
+func (p *Pod) NewPod() (string, error) {
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	current := p.state.Filename
+	retired := current + ".retired-" + time.Now().Format("20060102-150405")
+	if err := os.Rename(current, retired); err != nil {
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		retired = "" // never saved, so a new pod already
+	}
+	// Nothing is saved from here to the exit, so the old pod does not come
+	// back if the simulator is started again without -fresh.
+	p.state.retired = true
+	log.Infof("pkg pod; new pod asked for: this pod's state is set aside as %q. Start with -fresh for the new pod", retired)
+	go func() {
+		time.Sleep(500 * time.Millisecond) // let the control panel have its answer
+		exitSimulator(0)
+	}()
+	return retired, nil
 }
 
 func (p *Pod) CrashNextCommand(beforeProcessing bool) {
