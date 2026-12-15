@@ -162,6 +162,15 @@ func NewGattRadio(b *Ble, podId []byte, hci int, address string) (Radio, error) 
 				log.Fatalf("pkg bluetooth; could not add service: %s", err)
 			}
 
+			// The pod's name, served once connected: a DASH has no room for
+			// it on the air. It goes after the pod's service so that
+			// service's handles stay where they were.
+			gap := gatt.NewService(gatt.UUID16(0x1800))
+			gap.AddCharacteristic(gatt.UUID16(0x2A00)).SetValue([]byte(r.profile.AdvertisedName()))
+			if err := d.AddService(gap); err != nil {
+				log.Fatalf("pkg bluetooth; could not add the GAP service: %s", err)
+			}
+
 			if err := r.advertise(); err != nil {
 				log.Fatalf("pkg bluetooth; could not advertise: %s", err)
 			}
@@ -180,9 +189,9 @@ func (r *gattRadio) advertise() error {
 	podId, pdmId, state := r.podId, r.pdmId, r.state
 	r.advertMtx.Unlock()
 
-	// paypal/gatt advertises no manufacturer data. A DASH advertises nine
-	// 16-bit service UUIDs; an Omnipod 5 advertises one 128-bit UUID, which
-	// fills the packet, so its name goes in the scan response.
+	// A DASH advertises nine 16-bit service UUIDs, and sends its status
+	// word in the scan response. An Omnipod 5 advertises one 128-bit UUID,
+	// which fills the packet, so its name goes in the scan response.
 	var uuids []gatt.UUID
 	for _, s := range r.profile.AdvertisedServiceUUIDs(podId, pdmId, state) {
 		u, err := gatt.ParseUUID(s)
@@ -191,7 +200,29 @@ func (r *gattRadio) advertise() error {
 		}
 		uuids = append(uuids, u)
 	}
-	return r.device.AdvertiseNameAndServices(r.profile.AdvertisedName(), uuids)
+
+	// paypal/gatt ends an advertisement change with LE Set Advertising
+	// Enable, which some controllers, among them a Pi's own, refuse with
+	// Command Disallowed while advertising is already on. That left a pod
+	// that faulted while disconnected advertising its old status, so
+	// advertising goes off first. While a phone is connected the pod isn't
+	// advertising, and the new advertisement goes out at the disconnect.
+	if err := r.device.StopAdvertising(); err != nil {
+		log.Debugf("pkg bluetooth; could not stop advertising before a change: %s", err)
+	}
+
+	if r.profile.Mode.IsO5() {
+		return r.device.AdvertiseNameAndServices(r.profile.AdvertisedName(), uuids)
+	}
+	adv := &gatt.AdvPacket{}
+	adv.AppendFlags(0x06) // LE general discoverable, no BR/EDR
+	adv.AppendUUIDFit(uuids)
+	scan := &cmd.LESetScanResponseData{}
+	scan.ScanResponseDataLength = uint8(copy(scan.ScanResponseData[:], state.ScanResponse()))
+	if err := r.device.Option(gatt.LnxSetScanResponseData(scan)); err != nil {
+		return err
+	}
+	return r.device.Advertise(adv)
 }
 
 // reportMTU records and logs the ATT MTU once the phone has negotiated one.
@@ -232,7 +263,8 @@ func (r *gattRadio) LinkMTU() int {
 	return r.linkMTU
 }
 
-// Advertise updates the advertisement; paypal/gatt needs no StopAdvertising first.
+// Advertise updates the advertisement with the pod's id, and an Omnipod 5's
+// controller.
 func (r *gattRadio) Advertise(podId []byte, pdmId uint32) error {
 	r.advertMtx.Lock()
 	r.podId = podId
@@ -255,6 +287,7 @@ func (r *gattRadio) AdvertiseState(state AdvertState) error {
 	if !changed {
 		return nil
 	}
+	log.Infof("pkg bluetooth; advertising fault 0x%02x, alerts 0x%02x", state.Fault, state.Alerts)
 	err := r.advertise()
 	if err != nil {
 		log.Infof("pkg bluetooth; could not re-advertise: %s", err)
