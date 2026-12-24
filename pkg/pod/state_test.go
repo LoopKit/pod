@@ -232,3 +232,67 @@ func TestTheEightyHourFaultHappensAtEightyHours(t *testing.T) {
 		t.Fatalf("fault 0x%02X at %d minutes, want 0x1C at %d", s.FaultEvent, s.FaultTime, 80*60)
 	}
 }
+
+func TestAFaultedPodTakesNoDeliveryCommand(t *testing.T) {
+	for name, cmd := range map[string]command.Command{
+		"basal program":     &command.ProgramInsulin{Seq: 14, TableNum: 0},
+		"temp basal":        &command.ProgramInsulin{Seq: 14, TableNum: 1, Duration: 1},
+		"bolus":             &command.ProgramInsulin{Seq: 14, TableNum: 2, Pulses: 20},
+		"temp basal cancel": &command.StopDelivery{Seq: 14, StopTempBasal: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &PODState{
+				PodProgress:    response.PodProgressRunningAbove50U,
+				ActivationTime: time.Now().Add(-2 * time.Hour),
+				Delivered:      1080,
+				Reservoir:      2400,
+				LastProgSeqNum: 6,
+			}
+			s.SetFault(0x14)
+			p := &Pod{state: s}
+
+			p.handleCommand(cmd)
+
+			if s.LastProgSeqNum != 6 || s.Delivered != 1080 || s.Reservoir != 2400 {
+				t.Fatalf("last program %d, delivered %d, reservoir %d; want 6, 1080 and 2400", s.LastProgSeqNum, s.Delivered, s.Reservoir)
+			}
+			if !s.BolusEnd.IsZero() || !s.TempBasalEnd.IsZero() || s.BasalActive {
+				t.Fatalf("delivery started on a pod with a fault: %+v", s)
+			}
+			rsp, ok := p.getResponse(cmd).(*response.DetailedStatusResponse)
+			if !ok || rsp.FaultEvent != 0x14 || rsp.LastProgSeqNum != 6 {
+				t.Fatalf("answered %+v, want a detailed status with fault 0x14 and sequence 6", rsp)
+			}
+		})
+	}
+}
+
+func TestADeactivatedPodWithAFaultReportsInactive(t *testing.T) {
+	s := &PODState{
+		PodProgress:    response.PodProgressRunningAbove50U,
+		ActivationTime: time.Now().Add(-2 * time.Hour),
+		LastProgSeqNum: 6,
+	}
+	s.SetFault(0x14)
+	p := &Pod{state: s}
+
+	progress := func(cmd command.Command) byte {
+		data, err := p.getResponse(cmd).Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data[3]
+	}
+	if got := progress(&command.GetStatus{}); got != 0x0D {
+		t.Fatalf("progress after the fault = 0x%02X, want 0x0D", got)
+	}
+
+	p.handleCommand(&command.Deactivate{Seq: 7})
+
+	if got := progress(&command.Deactivate{Seq: 7}); got != 0x0F {
+		t.Fatalf("progress after the deactivation = 0x%02X, want 0x0F", got)
+	}
+	if s.LastProgSeqNum != 7 {
+		t.Fatalf("last program = %d, want 7: a pod with a fault takes a deactivation", s.LastProgSeqNum)
+	}
+}

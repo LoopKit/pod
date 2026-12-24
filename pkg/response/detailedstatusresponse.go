@@ -93,6 +93,12 @@ func (r *DetailedStatusResponse) Marshal() ([]byte, error) {
 	// Set active alert slot bits
 	response[17] = r.Alerts
 
+	// A deactivated pod reports that progress (0x0F) and no longer 0x0D, also
+	// when it had a fault, as a real DASH does
+	if r.FaultEvent != 0 && r.PodProgress == PodProgressPodInactive {
+		response[3] = byte(r.PodProgress)
+	}
+
 	// Handle byte 19 for a FaultEvent
 	if r.FaultEvent != 0 {
 		// previous PodProgress returned in low nibble of VV byte

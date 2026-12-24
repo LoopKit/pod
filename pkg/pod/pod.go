@@ -751,6 +751,17 @@ func (p *Pod) handleCommand(cmd command.Command) {
 		log.Fatalf("pkg pod; Crashing before processing command with sequence %d", cmd.GetSeq())
 	}
 
+	if p.state.FaultEvent != 0 {
+		// A pod with a fault answers a bolus with its fault status, and takes
+		// neither the command nor its sequence number (seen on a real DASH). A
+		// basal program, a temp basal and a stop are assumed to do the same.
+		switch cmd.(type) {
+		case *command.ProgramInsulin, *command.StopDelivery:
+			log.Infof("pkg pod; fault 0x%02x: command with sequence %d not taken", p.state.FaultEvent, cmd.GetSeq())
+			return
+		}
+	}
+
 	switch c := cmd.(type) {
 	case *command.GetVersion: // 0x03
 		p.state.PodProgress = response.PodProgressReminderInitialized
